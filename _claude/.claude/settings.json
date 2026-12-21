@@ -88,7 +88,7 @@
   "skipDangerousModePermissionPrompt": true,
   "theme": "dark",
   "editorMode": "vim",
+  "switchModelsOnFlag": true,
   "remoteControlAtStartup": true,
-  "voiceEnabled": true,
-  "switchModelsOnFlag": true
+  "voiceEnabled": true
 }
