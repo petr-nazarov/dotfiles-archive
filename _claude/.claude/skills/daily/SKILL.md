@@ -1,14 +1,15 @@
 ---
 name: daily
 description: Use when the user types /daily, or starts their working day and wants to go through what waits for them at a client — pull requests built overnight by agents or automation that need their review, approval and merge, and questions or updates addressed to them in Slack, on a task board or on GitHub — "daily start", "morning review", "what's waiting for me", "let's go over the night's PRs".
-argument-hint: "[client] [start | next | tabled | status]"
+argument-hint: "[client] [since <when>] [start | next | tabled | status]"
 ---
 
 # /daily — the morning round, one point at a time
 
 Two parts. **Start**: collect what waits for the user at a client, work out how the points
-relate, give one overview. **One by one**: bring up each point, explain it, propose what to do,
-and do it when the user says so.
+relate, put the pull requests that are read together into groups, give one overview. **One by
+one**: bring up each point, explain it, propose what to do, and do it when the user says so.
+A point is one message, one pull request, or one group of pull requests.
 
 **The rule everything else hangs on: nothing leaves this machine without the user's word for
 that one point.** No approval, merge, review comment or message is sent because an earlier
@@ -33,20 +34,32 @@ about a draft. The words that act are in `pr` for pull requests and in the table
    there are none yet.
 5. State file: `~/.claude/daily/<client>-<YYYY-MM-DD>.md` (today, `date +%F`).
    - It exists: this is a resume. Read it, re-check each open point is still open, continue
-     where it stopped. Do not collect again unless the user says `start`.
-   - It does not: the window starts at the `closed:` time of the newest earlier state file for
-     this client (no `closed:` there: the end of its `window:`). No earlier file: 72 hours ago.
-     A window that is too wide costs little, because answered threads drop out.
+     where it stopped. Do not collect again unless the user says `start` or gives `since`.
+   - It does not: collect, with the two windows below.
+6. Two windows, both ending now:
+   - **Pull requests**: the ones opened since `since <when>` and still open. `<when>` is a
+     day (`thu`, `2026-12-17`), a length (`3d`) or `last` (the last round's `closed:` time).
+     No `since`: the start of yesterday. A day means its start, in the user's time.
+   - **Messages and board**: from `since` when it is given. Otherwise from the `closed:` time
+     of the newest earlier state file for this client (no `closed:` there: the end of its
+     `window:`), or the start of yesterday when that is later or there is no earlier file. A
+     window that is too wide costs little, because answered threads drop out.
+   - Rows left `tomorrow` in the newest earlier state file are in the round whatever their
+     age.
 
 ## 1. Collect (read only)
 
 Run these at the same time; nothing in this step writes anywhere.
 
-**Pull requests** — every open one in the client's repositories, not only last night's:
+**Pull requests** — the open ones in the client's repositories that were opened inside the
+pull request window:
 
 ```bash
-gh search prs --owner <org> --state open --limit 100 \
+gh search prs --owner <org> --state open --created ">=<window start>" --limit 100 \
   --json repository,number,title,author,createdAt,isDraft,url
+# the older open ones: counted for the overview's "Left out" line, not looked at
+gh search prs --owner <org> --state open --created "<<window start>" --limit 100 \
+  --json repository,number,url
 # then per pull request
 gh pr view <n> --repo <org>/<repo> --json title,body,author,state,isDraft,mergeable,\
 mergeStateStatus,labels,headRefName,headRefOid,baseRefName,commits,files,additions,\
@@ -92,13 +105,44 @@ For every point, find what it belongs with. Check each of these, do not guess:
 | Which message is about which pull request? | a link, a task name, or the same subject |
 | Does a message change what a pull request should be? | a decision or objection newer than the pull request's last commit |
 | Does one point block another? | "needs", "waits for", "after ... is merged" in the body or card |
+| Is it part of a stack? | its `baseRefName` is another open one's `headRefName`; follow that down to the one based on main |
+| Does it change how anything runs? | its `files`: only documents, only tests, or code and settings |
 
-Then order the points:
+### Group
+
+Put pull requests into one group, reviewed as one point with one verdict, when **all** of
+these hold. Check them, do not go by the titles:
+
+- same repository;
+- same kind of change, and none changes how anything runs: each only adds or edits documents,
+  or each only adds tests, or each makes the same mechanical change;
+- none carries the client's risk mark (`clients.md`);
+- same author: the builder's with the builder's, one person's with that person's;
+- in a stack, they sit directly on one another, with nothing else between them.
+
+Everything else stands alone: a pull request that changes how something runs, a marked one,
+the only one of its kind. A group of one is a pull request on its own. When more than about
+ten would fall into one group, cut it where the subject changes.
+
+Give each group a plain name for what is in it ("ten design documents").
+
+### Order
+
+Points go into three sections, in this order:
+
+1. **First** — pull requests that are not in a stack and not in a group, and either carry
+   the client's risk mark or are named as awaited ("needs", "waits for") in another point's
+   body, card or message.
+2. **Stacks** — each stack from the bottom up. That order is fixed: a marked pull request in
+   the middle of a stack keeps its place, and "How they connect" says what has to go in
+   before it.
+3. **Not blocking** — the rest, fewest changed lines first, so the count moves.
+
+Inside a section:
 
 1. A pull request contained in another comes before the one containing it.
 2. A message that could change a verdict comes before that pull request.
 3. A message that is only about a pull request is shown with it, right after it.
-4. Otherwise: smallest and least risky first, so the count moves.
 
 ## 3. Overview
 
@@ -107,11 +151,18 @@ Write the state file, then show one overview, short enough to read in a minute:
 ```markdown
 # <Client> — <date>, since <window start>
 
-**Waiting for you:** <N> pull requests, <M> messages.
+**Waiting for you:** <N> pull requests in <P> review points, <M> messages.
 
-**Pull requests**
-1. [<title>](<url>) — <one plain sentence: what it does> · <lines added>, <files> · checks <green/red/running>
+**First**
+1. [<title>](<url>) — <one plain sentence: what it does> · <lines added>, <files> · checks <green/red/running/none ran>
    <only if true: "contains number 2" / "answers Reut's question" / "marked severe">
+
+**The <repository> stack** (order is fixed, bottom up)
+2. <a single one: the same line as above>
+3. [#<first>](<url>) to [#<last>](<url>) — <group name>, <what they share>, reviewed as one group · <files in all> · checks <one value when all agree, else "green on #<n>, none ran on the rest">
+
+**Not blocking**
+4. <single ones and groups, the same two line shapes>
 
 **Messages**
 1. <who>, <where>: <one plain sentence: what they ask> — [link](<url>)
@@ -120,13 +171,20 @@ Write the state file, then show one overview, short enough to read in a minute:
 
 **How they connect:** <two or three sentences: what depends on what, and the order I suggest>
 
+**Left out:** <K> older open pull requests, opened before <window start> — [list](<search url>).
+`/daily since <when>` brings them in.
+
 **Taken into work** (your own commitments, not points)
 - <task> — <promised to whom> · by <date> · <state> · <last line under Done or Left> — `claude attach <session>`
   (no session: "no session yet — `/work-on <task>` starts one")
   <late ones first, marked **late**: past their `by` date and not done>
 ```
 
-Leave *Taken into work* out when there are no open commitments. A commitment is not a point
+`<N>` counts the window's pull requests, without the left-out ones. The "only if true" line
+goes under any point it is true for, in every section. Number the pull request points
+straight through the sections. Leave out a section with
+nothing in it, and *Left out* when there are no older ones. Leave *Taken into work* out when
+there are no open commitments. A commitment is not a point
 and not in the count; when a point in this round is about a task already taken into work
 (the asker writes again, its pull request arrives), say so on the point and give the session
 name. A thread whose only debt is a promise already on the list (the user's own "I'll look at
@@ -145,6 +203,9 @@ point; do not wait to be asked.
 prs: <done>/<total> · msgs: <done>/<total>
 ```
 
+`prs` counts review points, not pull requests: a group is one. A group is done when every
+pull request in it has an outcome.
+
 Done = approved and merged, rejected, sent, skipped, or taken into work. A tabled point is not
 done; while any are tabled add ` · tabled: <n>`. While any were taken into work in this round,
 add ` · taken: <n>`. Update the state file after every point.
@@ -161,6 +222,48 @@ Follow `~/.claude/skills/pr/SKILL.md`, all of it, for this one pull request. Han
 Then record its outcome in the state file: `merged`, `approved-not-merged`, `rejected`,
 `tabled`, `taken`, or `open` when the user moved on without a word. After a merge, the pull requests
 that contained this one have changed: `pr` looks at them again when their turn comes.
+
+### A group of pull requests
+
+Run steps 0 to 2 of `pr` (look, read the diff) for every pull request in the group; its
+rules for reading are the same here. A pull request that turns out not to fit the group
+(it changes how something runs, its description does not match its diff) leaves the group
+and becomes its own point right after it: say so and correct the count. Then show the group
+once:
+
+````markdown
+prs: 4/16 · msgs: 0/2
+
+## <Group name>, [#<first>](<url>) to [#<last>](<url>) — <owner>/<repo>
+
+**What and why** — <once, for the whole group>
+
+- [#<n>](<url>) — <one plain line: what this one adds>
+- ...
+
+**What to note** — <`pr`'s list, for the group; a note about one names it with its link>
+
+**I suggest: <approve all / approve all but #n / reject>** — <one line why>
+
+```
+<the comment, posted on each one it applies to>
+```
+
+approve · approve but #<n> · reject · split · edit · table · take
+````
+
+| the user says | do |
+|---|---|
+| `approve` | on each, in stack order from the bottom: post the approval with the comment, merge as `pr` does, confirm. Stop at the first that will not merge and say which are in and which wait |
+| `approve but #<n>` | the same for the others; `#<n>` becomes its own point, next |
+| `reject` | post the comment as a request for changes on each; do not close |
+| `split` | break the group up: each goes through `pr` on its own, each needing its own word |
+| `edit` + what | change the draft, show it, wait |
+| `table` · `take` | as for a single pull request, for the whole group |
+
+One `approve` covers the group because the group is the point. It never reaches a pull
+request outside the group. The words that do not act in `pr` ("looks good", "ok", "merge
+it") do not act here either.
 
 ### A message
 
@@ -241,14 +344,18 @@ closed: <time, when the round ends>
 |---|------|------|------|-------|-----------|------|
 | 1 | pr   | Zero data retention | <url> | merged | inside 2 | approved 09:14 |
 | 2 | pr   | Read-only sending list | <url> | tabled | contains 1 | waits for a signature decision |
-| 3 | msg  | Reut, direct message | <url> | sent | about 2 | |
-| 4 | msg  | Dana, #the-sabreses-team | <url> | taken | | session tetrisponse-export-limits |
+| 3 | pr   | Design: client channels | <url> | merged | group "design documents" | |
+| 3 | pr   | Design: data retention | <url> | merged | group "design documents" | |
+| 4 | msg  | Reut, direct message | <url> | sent | about 2 | |
+| 5 | msg  | Dana, #the-sabreses-team | <url> | taken | | session tetrisponse-export-limits |
 
 for information: <the overview's updates, as links>
 ```
 
 Rows are in the order of step 2, so a resume continues down the table without working the
-order out again.
+order out again. `#` is the point's number: the pull requests of a group each have a row and
+share the number. `window:` holds the pull request window; when the message window differs,
+add `messages from: <start>`.
 
 States: `open`, `merged`, `approved-not-merged`, `rejected`, `sent`, `skipped`, `tabled`,
 `taken`, `tomorrow`. Who and where plus the link, never the text or subject of a message or anything a
@@ -263,5 +370,11 @@ client wrote.
 - Moving a board card or running a board command to tidy up. Some post to a channel
   (`clients.md` says which); tell the user and let them decide.
 - Merging a containing pull request before the one inside it, without saying both go in.
+- Grouping by title or by author. Two pull requests named alike can differ in kind; the file
+  list decides, and one that changes how something runs always stands alone.
+- Pulling a marked pull request out of its stack to show it first. It cannot be merged before
+  what is under it.
+- Showing every open pull request again each morning. Only the window's; the older ones are
+  one *Left out* line.
 - Reviewing a pull request by memory of this file instead of reading `pr`: its rules for the
   diff, the comment and the words that act are the only ones.
