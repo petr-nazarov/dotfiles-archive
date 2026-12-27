@@ -295,6 +295,15 @@ hl.window_rule({
     center = true,
 })
 
+-- Zen remembers being maximized and asks for it on every new window, which would cover the
+-- window it was opened from (e.g. Bitwarden's, SUPER+B). Keep them tiled side by side.
+hl.window_rule({
+    name  = "zen-suppress-maximize",
+    match = { class = "^(zen)$" },
+
+    suppress_event = "maximize",
+})
+
 hl.window_rule({
     name  = "dsp-immediate",
     match = { class = "^(steam_app_1366540)$" },
