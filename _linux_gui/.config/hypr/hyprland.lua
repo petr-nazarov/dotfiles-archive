@@ -293,3 +293,20 @@ hl.window_rule({
 
     immediate = true,
 })
+
+-- Blender (driven by Claude through MCP) and Hyprland's "Application Not Responding" box
+-- stay on workspace 6, without taking focus.
+hl.window_rule({
+    name  = "blender-workspace-6",
+    match = { class = "^([Bb]lender|org\\.blender\\.Blender)$" },
+
+    workspace        = "6 silent",
+    no_initial_focus = true,
+})
+hl.window_rule({
+    name  = "not-responding-workspace-6",
+    match = { class = "^(hyprland-dialog)$" }, -- its title is empty when it opens
+
+    workspace        = "6 silent",
+    no_initial_focus = true,
+})
