@@ -253,7 +253,7 @@ end
 for _, key in ipairs({ "X", "Z", "R", "F" }) do
     hl.bind(mainMod .. " + " .. key, hl.dsp.send_shortcut({ mods = "CTRL", key = key }))
 end
--- B: Bitwarden in a new tab when Zen is focused, CTRL+B anywhere else
+-- B: Bitwarden in its own window when Zen is focused, CTRL+B anywhere else
 hl.bind(mainMod .. " + B", function()
     local win = hl.get_active_window()
     if win and win.class == "zen" then

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Open Bitwarden in a new Zen tab. Its toolbar popup (ctrl/cmd+b inside Zen) closes itself
-# right away on Zen's empty tab, a tab stays. SUPER+B / cmd+b runs this while Zen is focused.
+# Open Bitwarden in a window of its own, like its "pop out" button. Its toolbar popup (ctrl/cmd+b
+# inside Zen) closes itself right away on Zen's empty tab. The window comes without Zen's sidebar
+# through userChrome.css (infrastructure, common/zen). SUPER+B / cmd+b runs this in Zen.
 set -euo pipefail
 
 if [ "$(uname)" = Darwin ]; then
@@ -23,4 +24,4 @@ if [ -z "$uuid" ]; then
 	exit 1
 fi
 
-exec "$zen" --new-tab "moz-extension://$uuid/popup/index.html?uilocation=tab"
+exec "$zen" --blank-window "moz-extension://$uuid/popup/index.html?uilocation=popout"

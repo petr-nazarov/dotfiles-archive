@@ -82,7 +82,7 @@ cmd + shift - q [
     *           : yabai -m window --close
 ]
 cmd - w : open -a /Applications/Zen.app
-# Bitwarden in a new tab, only in Zen: other apps keep their own cmd+b
+# Bitwarden in its own window, only in Zen: other apps keep their own cmd+b
 cmd - b [
     "zen"       : ~/.local/bin/zen-bitwarden
 ]
