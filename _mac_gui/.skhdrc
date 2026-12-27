@@ -82,6 +82,10 @@ cmd + shift - q [
     *           : yabai -m window --close
 ]
 cmd - w : open -a /Applications/Zen.app
+# Bitwarden in a new tab, only in Zen: other apps keep their own cmd+b
+cmd - b [
+    "zen"       : ~/.local/bin/zen-bitwarden
+]
 cmd - q : # do nothing
 # cmd - m is voxtype push-to-talk in ~/.hammerspoon/init.lua. skhd must not bind it:
 # it would swallow the key before Hammerspoon sees it.

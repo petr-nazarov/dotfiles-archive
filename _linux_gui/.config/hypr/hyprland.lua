@@ -250,10 +250,18 @@ for _, key in ipairs({ "C", "V" }) do
         hl.dispatch(hl.dsp.send_shortcut({ mods = mods, key = key }))
     end)
 end
--- B: Bitwarden in Zen (ctrl+b there)
-for _, key in ipairs({ "X", "Z", "R", "F", "B" }) do
+for _, key in ipairs({ "X", "Z", "R", "F" }) do
     hl.bind(mainMod .. " + " .. key, hl.dsp.send_shortcut({ mods = "CTRL", key = key }))
 end
+-- B: Bitwarden in a new tab when Zen is focused, CTRL+B anywhere else
+hl.bind(mainMod .. " + B", function()
+    local win = hl.get_active_window()
+    if win and win.class == "zen" then
+        hl.dispatch(hl.dsp.exec_cmd(bin .. "/zen-bitwarden"))
+    else
+        hl.dispatch(hl.dsp.send_shortcut({ mods = "CTRL", key = "B" }))
+    end
+end)
 -- SUPER + A is bound to align_workspaces above, so no CTRL+A passthrough here.
 
 -- Laptop lid

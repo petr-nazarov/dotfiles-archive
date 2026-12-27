@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Open Bitwarden in a new Zen tab. Its toolbar popup (ctrl/cmd+b inside Zen) closes itself
+# right away on Zen's empty tab, a tab stays. SUPER+B / cmd+b runs this while Zen is focused.
+set -euo pipefail
+
+if [ "$(uname)" = Darwin ]; then
+	zen=/Applications/Zen.app/Contents/MacOS/zen
+	dir="$HOME/Library/Application Support/zen"
+else
+	zen="zen-browser"
+	dir="$HOME/.config/zen"
+fi
+
+# The profile Zen opens is the Default of its [Install...] section
+profile=$(awk -F= '/^\[Install/ { s = 1; next } /^\[/ { s = 0 } s && $1 == "Default" { print $2; exit }' "$dir/profiles.ini")
+
+# Firefox gives an extension a random address per profile, kept in this pref
+id=446900e4-71c2-419f-a6a7-df9c091e268b # trufflehog:ignore (public AMO add-on id, not a secret)
+uuid=$(grep -F '"extensions.webextensions.uuids"' "$dir/$profile/prefs.js" |
+	tr -d "\\\\" | grep -oE "$id}\":\"[0-9a-f-]{36}\"" | cut -d'"' -f3 || true)
+if [ -z "$uuid" ]; then
+	echo "zen-bitwarden: Bitwarden is not installed in $dir/$profile" >&2
+	exit 1
+fi
+
+exec "$zen" --new-tab "moz-extension://$uuid/popup/index.html?uilocation=tab"
