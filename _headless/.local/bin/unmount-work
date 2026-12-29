@@ -4,7 +4,7 @@
 vault=~/Projects/FrrCode
 cipher=~/.vault/frrcode-encrypted
 
-for project in frrcode skylinegale tetrisponse cardbook personal tlv-agency; do
+for project in frrcode skylinegale tetrisponse cardbook tlv-agency; do
 	tmuxinator stop $project
 done
 
