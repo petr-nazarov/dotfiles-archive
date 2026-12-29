@@ -7,8 +7,8 @@ a click opens the card at once. Wi-Fi talks to iwd and Bluetooth to bluez over t
 Sound to PipeWire through pactl; impala, bluetui and wiremix stay one click away in each panel's
 footer. VPN drives Tailscale and NetBird, and Dictation voxtype, through the same scripts the bar's
 icons use; their checks can take seconds (server health pings), so they load in the background.
-System shows live CPU and memory use, the auto-sleep switch (sleep-toggle), the power actions and a
-screen-sharing restart.
+System shows live CPU and memory use, the auto-sleep switch (sleep-toggle), the Claude Remote
+Control switch (claude-remote-toggle), the power actions and a screen-sharing restart.
 
 The card sits on a transparent layer that covers the screen below the bar, so a click anywhere
 outside it (or Escape) closes it, and clicking the bar icon again toggles it.
@@ -127,6 +127,8 @@ USAGE_SECONDS = 2  # the System card's CPU and memory figures
 CONFIRM_SECONDS = 4  # a power action waits this long for its confirming second click
 SLEEP_ON = "\U000f04b2"  # as on the bar
 SLEEP_OFF = "\U000f04b3"
+REMOTE_ON = "\U000f0121"  # nf-md-cellphone_link, as on the bar
+REMOTE_OFF = "\U000f0122"
 CPU = "\U000f0edf"  # nf-md-cpu_64_bit
 MEMORY = "\U000f035b"  # nf-md-memory
 POWER_ACTIONS = [  # key, glyph, title, command, needs a confirming second click
@@ -753,14 +755,15 @@ class Dictation:
 
 
 class System:
-    """CPU and memory use from /proc, the auto-sleep daemon (hypridle) and the power actions."""
+    """CPU and memory use from /proc, the auto-sleep daemon (hypridle), Claude Remote Control and the power actions."""
 
     def __init__(self):
         self.last_cpu = None  # (busy, total) jiffies at the previous reading
 
     def state(self):
         """What the card's layout depends on; the figures update in place (usage())."""
-        return {"sleep": subprocess.run(["pgrep", "-x", "hypridle"], capture_output=True).returncode == 0}
+        return {"sleep": subprocess.run(["pgrep", "-x", "hypridle"], capture_output=True).returncode == 0,
+                "remote": first_line([os.path.join(BIN, "claude-remote-toggle"), "status"])}
 
     def _cpu_times(self):
         with open("/proc/stat") as f:
@@ -807,6 +810,10 @@ class System:
     @staticmethod
     def toggle_sleep():
         return [os.path.join(BIN, "sleep-toggle"), "toggle"]
+
+    @staticmethod
+    def switch_remote(on):
+        return [os.path.join(BIN, "claude-remote-toggle"), "on" if on else "off"]
 
 
 def gib(size):
@@ -1441,6 +1448,17 @@ class Popover(Gtk.Application):
         body.append(self._switch_row(SLEEP_OFF if awake else SLEEP_ON, "Keep awake", sub, awake,
                                      lambda want: self.run_command("awake", System.toggle_sleep(), want=want),
                                      busy="awake" in self.busy))
+
+        if info["remote"] in ("on", "off"):  # only where the service is installed
+            body.append(section("Remote"))
+            remote = self.shown("remote", info["remote"] == "on")
+            if "remote" in self.busy:
+                sub = "Turning on…" if remote else "Turning off…"
+            else:
+                sub = "Phone access on, no suspend" if remote else "Off, also after a restart"
+            body.append(self._switch_row(REMOTE_ON if remote else REMOTE_OFF, "Claude Remote", sub, remote,
+                                         lambda want: self.run_command("remote", System.switch_remote(want), want=want),
+                                         busy="remote" in self.busy))
 
         body.append(section("Power"))
         for key, glyph, title, command, confirm in POWER_ACTIONS:

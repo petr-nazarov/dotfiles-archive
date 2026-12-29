@@ -1,8 +1,9 @@
 #!/usr/bin/python3
-"""Waybar module: the auto-sleep, menu and chip icons as one System button.
+"""Waybar module: the auto-sleep, Claude Remote, menu and chip icons as one System button.
 
 The sleep icon is faded normally and yellow while Keep awake is on (sleep-toggle has stopped
-hypridle); the chip turns yellow when the CPU or memory is above 85%. The tooltip gives the figures,
+hypridle); the phone is plain while the Claude Remote Control server runs and faded while it is off
+(claude-remote-toggle); the chip turns yellow when the CPU or memory is above 85%. The tooltip gives the figures,
 and a click anywhere on the icons opens net-popover's System panel.
 """
 
@@ -15,6 +16,7 @@ import time
 BIN = os.path.expanduser("~/.local/bin")
 MENU = ""  # nf-fa-bars
 CHIP = "\U000f035b"  # nf-md-memory
+REMOTE = {"on": "\U000f0121", "off": "\U000f0122"}  # nf-md-cellphone_link, _link_off
 WARN = "#f9e2af"
 HIGH = 0.85
 
@@ -51,6 +53,14 @@ def sleep_status():
         return {}
 
 
+def remote_status():
+    try:
+        return subprocess.run([os.path.join(BIN, "claude-remote-toggle"), "status"], capture_output=True, text=True,
+                              timeout=3).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return "absent"
+
+
 if __name__ == "__main__":
     sleep = sleep_status()
     cpu = cpu_share()
@@ -59,14 +69,19 @@ if __name__ == "__main__":
         sleep_icon = f'<span color="{WARN}">{html.escape(sleep.get("text", ""))}</span>'
     else:
         sleep_icon = f'<span alpha="45%">{html.escape(sleep.get("text", ""))}</span>'
+    remote = remote_status()
+    remote_icon = REMOTE.get(remote, "")
+    if remote == "off":
+        remote_icon = f'<span alpha="45%">{remote_icon}</span>'
     busy = cpu >= HIGH or used / total >= HIGH
     chip = f'<span color="{WARN}">{CHIP}</span>' if busy else CHIP
     tooltip = "\n".join([
         f"CPU {cpu:.0%}",
         f"Memory {used / 2**30:.1f} of {total / 2**30:.1f} GB",
         "Keep awake: on" if sleep.get("class") == "inhibited" else "Keep awake: off",
+        *([f"Claude Remote: {remote}"] if remote in REMOTE else []),
         "",
         "Click for the System panel",
     ])
-    print(json.dumps({"text": "  ".join(x for x in (sleep_icon, MENU, chip) if x),
+    print(json.dumps({"text": "  ".join(x for x in (sleep_icon, remote_icon, MENU, chip) if x),
                       "tooltip": html.escape(tooltip), "class": "busy" if busy else ""}, ensure_ascii=False))

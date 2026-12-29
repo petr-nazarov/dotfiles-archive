@@ -1,0 +1,36 @@
+#!/usr/bin/env zsh
+
+## Report or switch the Claude Remote Control server (the personal-assistant repo's claude-remote
+## user service, which also blocks suspend while it runs).
+##   status  print on, off, or absent when this machine doesn't have the service (default)
+##   on|off  start or stop it, now and at boot, and refresh waybar
+
+UNIT_FILE="${CLAUDE_REMOTE_UNIT_FILE:-$HOME/Projects/Personal/personal-assistant/systemd/claude-remote.service}"
+UNIT="${UNIT_FILE:t}"
+
+case "${1:-status}" in
+on)
+	## by path: disabling a linked unit removes its link too, so its name alone is unknown afterwards
+	systemctl --user enable --quiet --now "$UNIT_FILE" || exit 1
+	pkill -RTMIN+8 waybar
+	exit 0
+	;;
+off)
+	systemctl --user disable --quiet --now "$UNIT" || exit 1
+	pkill -RTMIN+8 waybar
+	exit 0
+	;;
+status)
+	if systemctl --user --quiet is-active "$UNIT"; then
+		print on
+	elif systemctl --user --quiet is-enabled "$UNIT" 2>/dev/null || [[ -e "$UNIT_FILE" ]]; then
+		print off
+	else
+		print absent
+	fi
+	;;
+*)
+	print -u2 "usage: claude-remote-toggle [status|on|off]"
+	exit 2
+	;;
+esac

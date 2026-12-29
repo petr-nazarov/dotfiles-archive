@@ -159,8 +159,9 @@
     "signal": 9,
     "on-click": "$HOME/.local/bin/net-popover vpn"
   },
-  // Auto-sleep, the app menu and the chip as one button; a click opens the System panel (live
-  // CPU and memory, the auto-sleep switch, power actions). sleep-toggle sends signal 8.
+  // Auto-sleep, Claude Remote, the app menu and the chip as one button; a click opens the System panel (live
+  // CPU and memory, the auto-sleep and Claude Remote switches, power actions). sleep-toggle and claude-remote-toggle
+  // send signal 8.
   "custom/system": {
     "exec": "$HOME/.local/bin/system-bar",
     "return-type": "json",
