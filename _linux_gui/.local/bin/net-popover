@@ -7,7 +7,7 @@ a click opens the card at once. Wi-Fi talks to iwd and Bluetooth to bluez over t
 Sound to PipeWire through pactl; impala, bluetui and wiremix stay one click away in each panel's
 footer. VPN drives Tailscale and NetBird, and Dictation voxtype, through the same scripts the bar's
 icons use; their checks can take seconds (server health pings), so they load in the background.
-System shows live CPU and memory use, the auto-sleep switch (sleep-toggle), the Claude Remote
+System shows live CPU, GPU and memory use, the auto-sleep switch (sleep-toggle), the Claude Remote
 Control switch (claude-remote-toggle), the power actions and a screen-sharing restart.
 
 The card sits on a transparent layer that covers the screen below the bar, so a click anywhere
@@ -15,6 +15,7 @@ outside it (or Escape) closes it, and clicking the bar icon again toggles it.
 """
 
 import ctypes
+import glob
 import importlib.machinery
 import importlib.util
 import json
@@ -123,7 +124,7 @@ LOCAL = "\U000f061a"  # nf-md-chip
 SERVER = "\U000f048b"  # nf-md-server
 CLEANUP = "\U000f0068"  # nf-md-auto_fix
 POLL_SECONDS = 4
-USAGE_SECONDS = 2  # the System card's CPU and memory figures
+USAGE_SECONDS = 2  # the System card's CPU, GPU and memory figures
 CONFIRM_SECONDS = 4  # a power action waits this long for its confirming second click
 SLEEP_ON = "\U000f04b2"  # as on the bar
 SLEEP_OFF = "\U000f04b3"
@@ -131,6 +132,7 @@ REMOTE_ON = "\U000f0121"  # nf-md-cellphone_link, as on the bar
 REMOTE_OFF = "\U000f0122"
 CPU = "\U000f0edf"  # nf-md-cpu_64_bit
 MEMORY = "\U000f035b"  # nf-md-memory
+GPU = "\U000f08ae"  # nf-md-expansion_card
 POWER_ACTIONS = [  # key, glyph, title, command, needs a confirming second click
     ("start-day", "\U000f059c", "Start Day", [os.path.join(BIN, "start-day")], False),
     ("lock", "\U000f033e", "Lock", ["hyprlock"], False),
@@ -759,6 +761,39 @@ class System:
 
     def __init__(self):
         self.last_cpu = None  # (busy, total) jiffies at the previous reading
+        self.gpu = self._find_gpu()
+
+    @staticmethod
+    def _read_int(*path):
+        with open(os.path.join(*path)) as f:
+            return int(f.read())
+
+    @classmethod
+    def _find_gpu(cls):
+        """sysfs folder of the amdgpu card with the most memory (not the CPU's built-in one), or None."""
+        cards = []
+        for card in glob.glob("/sys/class/drm/card[0-9]*/device"):
+            try:
+                cls._read_int(card, "gpu_busy_percent")
+                cards.append((cls._read_int(card, "mem_info_vram_total"), card))
+            except (OSError, ValueError):
+                continue
+        return max(cards)[1] if cards else None
+
+    def gpu_usage(self):
+        """Load, memory and temperature of the GPU; None when it can't be read right now."""
+        try:
+            usage = {"load": self._read_int(self.gpu, "gpu_busy_percent") / 100,
+                     "used": self._read_int(self.gpu, "mem_info_vram_used"),
+                     "total": self._read_int(self.gpu, "mem_info_vram_total"), "temp": None}
+        except (OSError, ValueError):
+            return None
+        for sensor in glob.glob(os.path.join(self.gpu, "hwmon/hwmon*/temp1_input")):
+            try:
+                usage["temp"] = self._read_int(sensor) / 1000
+            except (OSError, ValueError):
+                pass
+        return usage
 
     def state(self):
         """What the card's layout depends on; the figures update in place (usage())."""
@@ -833,6 +868,11 @@ class Popover(Gtk.Application):
         self.password = Gtk.PasswordEntry(show_peek_icon=True, hexpand=True)
         self.password.connect("activate", lambda _e: self._join_expanded())
         self.refresh_pending = False
+        self.drawn = None  # what the Wi-Fi or Bluetooth card shows (_signature), to skip rebuilds that change nothing
+        self.pressed = False  # a mouse button is down on the card: rebuilding now would lose the click
+        self.rebuild_waiting = False  # a rebuild asked for meanwhile, done on release
+        self.scroller = None
+        self.row_order = {}  # Wi-Fi or Bluetooth path -> position, so rows don't swap while the card is open
         self.sound_signature = None
         self.sliders = {}  # "sink"/"source" -> (scale, percent label) of the default device
         self.updating_sliders = False
@@ -894,6 +934,11 @@ class Popover(Gtk.Application):
         click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         click.connect("pressed", self._on_backdrop_click)
         self.window.add_controller(click)
+        # a plain event controller: a gesture is cancelled, without "released", once a button claims the click
+        buttons = Gtk.EventControllerLegacy()
+        buttons.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        buttons.connect("event", self._on_event)
+        self.window.add_controller(buttons)
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_key)
         self.window.add_controller(keys)
@@ -913,6 +958,9 @@ class Popover(Gtk.Application):
             self.expanded = None
             self.details_open = False
         self.view = view
+        self.pressed = self.rebuild_waiting = False
+        self.row_order = {}
+        self.scroller = None
         self._place_under_cursor()
         self.rebuild(rescan=True)
         self.window.present()
@@ -936,6 +984,21 @@ class Popover(Gtk.Application):
         if not ok or not bounds.contains_point(Graphene.Point().init(x, y)):
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             self.hide()
+
+    def _on_event(self, _ctrl, event):
+        kind = event.get_event_type()
+        if kind == Gdk.EventType.BUTTON_PRESS:
+            self.pressed = True
+        elif kind in (Gdk.EventType.BUTTON_RELEASE, Gdk.EventType.GRAB_BROKEN):
+            self.pressed = False
+            if self.rebuild_waiting:
+                GLib.idle_add(self._late_rebuild)  # after the click itself has been handled
+        return False
+
+    def _late_rebuild(self):
+        if self.rebuild_waiting and not self.pressed:
+            self.rebuild()
+        return False
 
     def _on_key(self, _ctrl, keyval, _code, _state):
         if keyval == Gdk.KEY_Escape:
@@ -980,10 +1043,29 @@ class Popover(Gtk.Application):
             self.refresh_pending = False
             # the slow views poll instead
             if self.window.get_visible() and self.view not in SLOW_VIEWS:
-                self._refresh_sound() if self.view == "sound" else self.rebuild()
+                if self.view == "sound":
+                    self._refresh_sound()
+                elif self._signature(self.wifi.state() if self.view == "wifi" else self.bt.state()) != self.drawn:
+                    self.rebuild()
             return False
 
         GLib.timeout_add(150, run)
+
+    def _signature(self, info):
+        """The part of a Wi-Fi or Bluetooth state that the card shows.
+
+        Scanning makes bluez and iwd report every change in signal strength, several times a second;
+        those must not rebuild the card.
+        """
+        if info is None:
+            return "absent"
+        if self.view == "wifi":
+            if self.details_open:
+                return object()  # the details show live figures: always redraw
+            return {**info, "networks": sorted(({**n, "dbm": wifi_bars(n["dbm"])} for n in info["networks"]),
+                                                key=lambda n: n["path"])}
+        shown = [{k: v for k, v in d.items() if k != "rssi"} for d in info["devices"] if d["paired"] or d["named"]]
+        return {**info, "devices": sorted(shown, key=lambda d: d["path"])}
 
     def fetch(self, view):
         """Fetch a slow view's state in a thread; the card rebuilds when it arrives and changed."""
@@ -1107,6 +1189,12 @@ class Popover(Gtk.Application):
     # building the card
 
     def rebuild(self, rescan=False):
+        if self.pressed:
+            self.rebuild_waiting = True
+            return
+        self.rebuild_waiting = False
+        scrolled = self.scroller.get_vadjustment().get_value() if self.scroller else 0
+        self.scroller = None
         if self.password.get_parent():
             self.password.get_parent().remove(self.password)
         while child := self.card.get_first_child():
@@ -1124,6 +1212,13 @@ class Popover(Gtk.Application):
             self._build_dictation()
         else:
             self._build_system()
+        if scrolled and self.scroller:
+            GLib.idle_add(self._scroll_to, self.scroller, scrolled)  # once the new rows have a size
+
+    @staticmethod
+    def _scroll_to(scroller, value):
+        scroller.get_vadjustment().set_value(value)
+        return False
 
     def _header(self, title, active=False, on_toggle=None, busy=False):
         box = hbox(10, label(title, "title", hexpand=True))
@@ -1160,11 +1255,13 @@ class Popover(Gtk.Application):
                                       max_content_height=max_height)
         scroller.set_child(box)
         self.card.append(scroller)
+        self.scroller = scroller
 
     # Wi-Fi
 
     def _build_wifi(self, rescan):
         info = self.wifi.state()
+        self.drawn = self._signature(info)
         footer = [("Network Settings…", "impala", lambda: run_tui("impala")),
                   ("Restart Network", "right-click", lambda: subprocess.Popen(
                       [os.path.join(BIN, "network-restart-menu")], start_new_session=True))]
@@ -1185,7 +1282,10 @@ class Popover(Gtk.Application):
         body = vbox(0)
         known = [n for n in info["networks"] if n["known"]]
         known.sort(key=lambda n: not n["connected"])
+        for net in info["networks"]:  # iwd's order (strongest first) on opening; later finds go below
+            self.row_order.setdefault(net["path"], len(self.row_order))
         other = [n for n in info["networks"] if not n["known"] and n["name"]]
+        other.sort(key=lambda n: self.row_order[n["path"]])
 
         body.append(Gtk.Separator())
         if known:
@@ -1315,6 +1415,7 @@ class Popover(Gtk.Application):
 
     def _build_bluetooth(self, rescan):
         info = self.bt.state()
+        self.drawn = self._signature(info)
         footer = [("Bluetooth Settings…", "bluetui", lambda: run_tui("bluetui"))]
         if info is None:
             self._header("Bluetooth", False, lambda _on: None)
@@ -1336,13 +1437,16 @@ class Popover(Gtk.Application):
         mine = sorted((d for d in info["devices"] if d["paired"]), key=lambda d: (not d["connected"], d["name"].lower()))
         nearby = [d for d in info["devices"] if not d["paired"] and d["named"]]
         nearby.sort(key=lambda d: -(d["rssi"] if d["rssi"] is not None else -999))
+        for device in nearby:  # strongest first on opening; later finds go below, nothing moves
+            self.row_order.setdefault(device["path"], len(self.row_order))
+        nearby.sort(key=lambda d: self.row_order[d["path"]])
 
         if mine:
             body.append(section("My Devices"))
             for device in mine:
                 body.append(self._bt_device_row(device))
         body.append(section("Nearby Devices", hbox(5, spinner(), label("Searching", "sub"))))
-        for device in nearby[:8]:
+        for device in nearby[:20]:
             body.append(self._bt_nearby_row(device))
         if not nearby:
             body.append(label("Put a device in pairing mode to see it here.", "sub", "empty"))
@@ -1436,6 +1540,8 @@ class Popover(Gtk.Application):
         body.append(section("Usage"))
         self.usage_widgets = {"cpu": self._usage_row(body, CPU, "CPU"),
                               "mem": self._usage_row(body, MEMORY, "Memory")}
+        if self.system.gpu:
+            self.usage_widgets["gpu"] = self._usage_row(body, GPU, "GPU")
         self._fill_usage()
 
         body.append(section("Sleep"))
@@ -1466,7 +1572,7 @@ class Popover(Gtk.Application):
             body.append(row([icon(glyph, active=asking),
                              title_block(title, f"Click again to {title.lower()}" if asking else None, asking)],
                             lambda k=key, c=command, ask=confirm: self._power(k, c, ask)))
-        self._scrolled(body, max_height=760)  # fixed content: show all of it
+        self._scrolled(body, max_height=860)  # fixed content: show all of it
         self._footer([("Applications…", "tofi", lambda: subprocess.Popen(
                           ["sh", "-c", "tofi-drun | ifne xargs uwsm app --"], start_new_session=True)),
                       ("Activity Monitor…", "btop", lambda: run_tui("btop")),
@@ -1515,6 +1621,15 @@ class Popover(Gtk.Application):
         (bar.add_css_class if share >= 0.85 else bar.remove_css_class)("busy")
         swap = f" · swap {gib(use['swap_used'])}" if use["swap_used"] > 2**26 else ""
         detail.set_text(f"{gib(use['mem_used'])} of {gib(use['mem_total'])} used{swap}")
+
+        gpu = self.system.gpu_usage() if "gpu" in self.usage_widgets else None
+        if gpu:
+            figure, bar, detail = self.usage_widgets["gpu"]
+            figure.set_text(f"{gpu['load']:.0%}")
+            bar.set_value(gpu["load"])
+            (bar.add_css_class if gpu["load"] >= 0.85 else bar.remove_css_class)("busy")
+            temp = f" · {gpu['temp']:.0f}°C" if gpu["temp"] is not None else ""
+            detail.set_text(f"{gib(gpu['used'])} of {gib(gpu['total'])} memory{temp}")
 
     def _tick_usage(self):
         if not self.window.get_visible() or self.view != "system":
