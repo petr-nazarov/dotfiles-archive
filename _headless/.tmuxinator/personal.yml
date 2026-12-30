@@ -14,6 +14,14 @@ windows:
       panes:
         - editor:
         - term:
+  - game:
+      root: ~/Projects/Personal/still-alive
+      layout: main-vertical
+      focused_pane: editor
+      panes:
+        - claude:
+            - clauded
+        - term:
   - blog:
       root: ~/Projects/Personal/blog
       layout: main-vertical
