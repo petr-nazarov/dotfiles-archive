@@ -50,4 +50,11 @@ if (( $#pids )); then
 	notify-send -u critical "unmount-work" "gocryptfs still running ($pids), the vault is not locked"
 fi
 
-sudo tailscale down
+# Ask for the sudo password only when there is a connection to take down. Reading
+# the state needs no root. "Stopped" is what `tailscale down` leaves behind, and
+# with tailscaled not running there is nothing to stop; any other answer,
+# including none at all from a running daemon, goes to `tailscale down`.
+tailscale_state=$(timeout 2 tailscale status --json 2>/dev/null | jq -r '.BackendState // empty' 2>/dev/null)
+if [[ $tailscale_state != Stopped ]] && systemctl -q is-active tailscaled; then
+    sudo tailscale down
+fi
