@@ -8,10 +8,26 @@ alias cdp="cd ~/Projects"
 alias cdpp="cd ~/Projects/Personal"
 alias cdd="cd ~/dotfiles"
 alias cds="cd ~/.secrets"
-alias tx="tmuxinator"
+# tmux-server-at-home - start the tmux server from home if none is running.
+#
+# The server keeps the folder it was started in, and tmuxinator starts it from
+# the project root. Started by a vault project, it is left in a dead folder once
+# unmount-work unmounts the vault, and from then on every new pane opens there,
+# -c or not: spawn.c only changes folder when getcwd() on its own one succeeds
+# (tmux 3.7c to 3.8a; fixed upstream, not released). No session holds this
+# server up, so exit-empty goes off for it.
+#
+# tx and tmux used to be aliases: drop those, or `sz` in a shell that still has
+# them keeps running the aliases instead of the functions.
+unalias tx tmux 2>/dev/null
+function tmux-server-at-home {
+  command tmux list-sessions &>/dev/null ||
+    (cd ~ && command tmux start-server \; set-option -s exit-empty off)
+}
+function tx { tmux-server-at-home; tmuxinator "$@" }
 alias fd="fd --hidden --unrestricted"
 alias rg="rg --hidden --unrestricted"
-alias tt="tmuxinator list | tail -1 | tr ' ' '\n' | grep -v '^[[:space:]]*$' | fzf | xargs tmuxinator"
+alias tt="tmux-server-at-home; tmuxinator list | tail -1 | tr ' ' '\n' | grep -v '^[[:space:]]*$' | fzf | xargs tmuxinator"
 
 # fdv / rgv - the two searches above, wired through fzf into nvim.
 #
@@ -133,7 +149,7 @@ gwd() {
 }
 
 
-alias tmux="TERM=screen-256color-bce tmux"
+function tmux { tmux-server-at-home; TERM=screen-256color-bce command tmux "$@" }
 alias ls="eza -la --git -F --icons --group-directories-first"
 alias ps="procs"
 alias cat="bat"
