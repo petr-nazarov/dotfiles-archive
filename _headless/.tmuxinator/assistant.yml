@@ -1,5 +1,5 @@
 ---
-name: Personal Assistant
+name: Assistant
 root: ~/Projects/Personal/personal-assistant
 startup_window: general
 startup_pane: 1
