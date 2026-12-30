@@ -18,4 +18,14 @@ Based on dev-agent's hard rules (`AGENTS.md`, rules 1 and 2), made general.
 4. When the task's pull request is merged or closed, remove its worktree. Ask before removing one
    that has work not yet pushed.
 
+## Replies
+
+- **No emoji** (2026-12-23). My terminal draws them as empty boxes: a table of ticks and crosses
+  is unreadable. Write "yes" and "no", or plain words.
+
+## Subagents
+
+- **Haiku for routine delegated work; the most expensive model only for hard tasks**
+  (2026-12-10). My allowance for the top model is limited.
+
 A project's own instruction file wins where it says something different.
